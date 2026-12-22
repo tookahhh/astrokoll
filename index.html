@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Astrokoll</title>
+<meta name="theme-color" content="#10151c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="ikon-192.png">
+<style>
+:root{--bg:#10151c;--yta:#19212b;--linje:#2b3643;--text:#e9edf1;--svag:#9aa8b6;--bra:#ffd479;--rgb:255,212,121;color-scheme:dark}
+:root.rod{--bg:#0a0000;--yta:#170303;--linje:#3a0b0b;--text:#ff5a4a;--svag:#b83a30;--bra:#ff6a55;--rgb:255,80,60}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:20px 16px 48px}
+header{display:flex;gap:8px;align-items:center;margin-bottom:20px}
+h1{font-size:17px;margin:0 auto 0 0;font-weight:600}
+h1 span{color:var(--svag);font-weight:400}
+button{font:inherit;font-size:14px;color:var(--text);background:none;border:1px solid var(--linje);border-radius:8px;min-height:40px;padding:0 14px;cursor:pointer}
+button:hover{background:var(--yta)}
+:focus-visible{outline:2px solid var(--bra);outline-offset:2px}
+#topp{font-size:clamp(24px,6vw,32px);line-height:1.2;font-weight:650;margin:0 0 6px;text-wrap:balance}
+.svag{color:var(--svag);font-size:14px;margin:0}
+#fel{color:var(--text);border:1px solid var(--linje);border-radius:8px;padding:10px 12px;font-size:14px;margin:16px 0 0}
+#lista{margin-top:24px}
+article{border-top:1px solid var(--linje);padding:18px 0}
+.rubrik{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+h2{font-size:18px;margin:0;font-weight:600}h2::first-letter{text-transform:uppercase}
+.niva{font-weight:600;text-align:right}.n0{color:var(--svag);font-weight:400}.n1,.n2,.n3{color:var(--bra)}
+.fakta{margin:4px 0 12px;color:var(--svag);font-size:14px}
+.fakta b{color:var(--text);font-weight:600}
+table{width:100%;border-collapse:separate;border-spacing:2px;table-layout:fixed;font-size:12px;font-variant-numeric:tabular-nums}
+th{font-weight:400;color:var(--svag);padding:2px 0}
+th[scope=row],thead th:first-child{width:58px;text-align:left}
+th.i{color:var(--bra);font-weight:700}
+td{height:28px;text-align:center;border-radius:4px;border:1px solid var(--linje)}
+td.k{color:#10151c;font-weight:600;border-color:transparent}.rod td.k{color:#140000}
+td.m{color:var(--svag)}
+footer{border-top:1px solid var(--linje);padding-top:16px;margin-top:6px}
+footer p+p{margin-top:8px}a{color:inherit}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Astrokoll <span id="plats"></span></h1>
+<button id="rod" aria-pressed="false">Rött ljus</button><button id="ladda">Uppdatera</button></header>
+<p id="topp" aria-live="polite">Hämtar prognoser …</p>
+<p class="svag" id="under"></p>
+<p id="fel" role="alert" hidden></p>
+<div id="lista"></div>
+<footer>
+<p class="svag" id="regel"></p>
+<p class="svag">Väderdata från <a href="https://open-meteo.com/">Open-Meteo</a>.</p>
+</footer>
+</main>
+<script type="module">
+import { INST, NIVA, hamta, bedom, klar, lokal, dagtext } from "./logik.js";
+const $ = id => document.getElementById(id);
+const minne = {
+  las(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  spara(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const el = (typ, text = "", klass = "") => Object.assign(document.createElement(typ), { textContent: text, className: klass });
+let senast = null;
+
+$("plats").textContent = INST.plats;
+$("regel").textContent = `Siffrorna är molnighet i procent. Ljus ruta betyder klar timme: högst ${INST.molnMax} % moln, inget regn och vindbyar under ${INST.byMax} m/s. ` +
+  `En kväll räknas om minst ${INST.minTimmar} klara timmar i rad ryms i mörkret mellan ${INST.start} och ${String(INST.slut).padStart(2, "0")}. ` +
+  `Chansen visar hur många av ECMWF:s 51 körningar som ger en sådan kväll.`;
+
+function narText(k) { return k.om === 0 ? "I kväll" : k.om === 1 ? "I morgon" : dagtext(k.datum, "long"); }
+
+function rita({ data, tid }) {
+  const kvallar = bedom(data, Math.floor(Date.now() / 1000));
+  const bast = kvallar.filter(k => k.niva).sort((a, b) => b.niva - a.niva || (b.chans ?? 0) - (a.chans ?? 0))[0];
+  if (bast) {
+    const n = narText(bast), nar = n[0].toUpperCase() + n.slice(1);
+    $("topp").textContent = { 3: `${nar} ser klart ut, ${bast.tid}`, 2: `${nar}: håll kvällen fri`, 1: `${nar}: kanske klart` }[bast.niva];
+  } else $("topp").textContent = kvallar.length ? "Ingen klar kväll i sikte just nu" : "För ljusa kvällar den här veckan";
+  $("under").textContent = "Hämtat " + new Date(tid).toLocaleString("sv-SE", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+  $("lista").replaceChildren(...kvallar.map(k => {
+    const a = el("article"), r = el("div", "", "rubrik");
+    r.append(el("h2", narText(k)), el("span", k.saknas ? "För lite data" : NIVA[k.niva], "niva n" + k.niva));
+    const f = el("p", "", "fakta"), delar = [];
+    if (k.niva) delar.push(el("b", `Klart ${k.tid}`));
+    if (k.chans != null) delar.push(`Chans ${k.chans} %`);
+    delar.push(`Måne ${k.mane} %`);
+    if (k.temp != null) delar.push(`Ner mot ${k.temp} °C`);
+    if (k.dimma) delar.push(el("b", "Risk för dimma"));
+    delar.forEach((d, i) => f.append(...(i ? [" · "] : []), d));
+
+    const t = el("table"), h = t.createTHead().insertRow(), kropp = t.createTBody();
+    h.append(el("th"));
+    for (const x of k.timmar) h.append(Object.assign(el("th", String(lokal(x).timme).padStart(2, "0"), k.fonster.includes(x) ? "i" : ""), { scope: "col" }));
+    for (const [namn, m] of Object.entries(data.modeller)) {
+      if (!k.timmar.some(x => m[x])) continue;
+      const rad = kropp.insertRow();
+      rad.append(Object.assign(el("th", namn), { scope: "row" }));
+      for (const x of k.timmar) {
+        const v = m[x], ok = v && klar(v), c = el("td", v ? Math.round(v.cloud_cover) : "–", ok ? "k" : "m");
+        if (ok) c.style.background = `rgba(var(--rgb),${1 - v.cloud_cover / 160})`;
+        if (v && !ok && v.cloud_cover <= INST.molnMax) c.title = "Regn eller för hårda vindbyar";
+        rad.append(c);
+      }
+    }
+    a.append(r, f, t);
+    return a;
+  }));
+}
+
+async function ladda() {
+  $("ladda").disabled = true;
+  $("ladda").textContent = "Hämtar …";
+  const data = await hamta();
+  const ok = Object.keys(data.modeller).length >= 2;
+  if (ok) { senast = { data, tid: Date.now() }; minne.spara("astrokoll", senast); rita(senast); }
+  else if (!senast) $("topp").textContent = "Kunde inte hämta prognoserna";
+  $("fel").hidden = !data.fel.length;
+  $("fel").textContent = !ok ? `Hämtningen misslyckades. ${senast ? "Du ser den senast sparade prognosen." : "Kontrollera uppkopplingen och tryck Uppdatera."}`
+    : "Saknas just nu: " + data.fel.map(x => x.split(":")[0]).join(", ") + ". Resten är uppdaterat.";
+  $("ladda").disabled = false;
+  $("ladda").textContent = "Uppdatera";
+}
+
+function rott(pa) {
+  document.documentElement.classList.toggle("rod", pa);
+  $("rod").setAttribute("aria-pressed", pa);
+  $("rod").textContent = pa ? "Vanligt ljus" : "Rött ljus";
+  minne.spara("astrokoll-rod", pa);
+}
+$("rod").onclick = () => rott(!document.documentElement.classList.contains("rod"));
+$("ladda").onclick = ladda;
+rott(minne.las("astrokoll-rod") === true);
+senast = minne.las("astrokoll");
+if (senast) try { rita(senast); } catch { senast = null; }
+ladda();
+// Hämta nytt när appen öppnas igen efter mer än en timme
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !$("ladda").disabled && Date.now() - (senast?.tid ?? 0) > 36e5) ladda();
+});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
