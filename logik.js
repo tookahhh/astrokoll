@@ -3,8 +3,10 @@
 
 // ---------------- Inställningar ----------------
 // Flikarna i appen. Notiserna gäller den första platsen.
+// Hemma är bara ungefärlig här, eftersom repot är publikt. Den exakta platsen ligger i
+// hemligheten HEM_POS (notiserna) och sparad i webbläsaren (appen, via länken #hem=lat,lon).
 export const PLATSER = [
-  { id: "vara", namn: "Vara", lat: 58.26, lon: 12.95 },
+  { id: "hemma", namn: "Hemma", lat: 58.26, lon: 12.95 },
   { id: "lindvallen", namn: "Lindvallen", lat: 61.16, lon: 13.19 },
 ];
 export const INST = {
@@ -17,6 +19,11 @@ export const INST = {
   chansLangt: 40,           // minsta chans i % (ECMWF:s 51 körningar) 4-6 dagar innan
   chansNara: 50,            // samma sak 2-3 dagar innan
 };
+// Tolkar "58.26, 12.95". Returnerar null om texten inte är en giltig position.
+export function tolkaPos(s) {
+  const d = (s ?? "").split(",").map(x => x.trim() ? Number(x) : NaN);
+  return d.length === 2 && Math.abs(d[0]) <= 90 && Math.abs(d[1]) <= 180 ? { lat: d[0], lon: d[1] } : null;
+}
 const MODELLER = {
   ECMWF: "ecmwf_ifs025",
   ICON: "icon_seamless",

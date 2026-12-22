@@ -68,7 +68,7 @@ footer p+p{margin-top:8px}a{color:inherit}
 </footer>
 </main>
 <script type="module">
-import { INST, PLATSER, NIVA, hamta, bedom, klar, lokal, dagtext, sokOrt } from "./logik.js?v=3";
+import { INST, PLATSER, NIVA, hamta, bedom, klar, lokal, dagtext, sokOrt, tolkaPos } from "./logik.js?v=4";
 const $ = id => document.getElementById(id);
 const minne = {
   las(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -92,7 +92,9 @@ function rita({ data, tid }) {
     $("topp").textContent = { 3: `${nar} ser klart ut, ${bast.tid}`, 2: `${nar}: håll kvällen fri`, 1: `${nar}: kanske klart` }[bast.niva];
   } else $("topp").textContent = kvallar.length ? "Ingen klar kväll i sikte just nu" : "För ljusa kvällar den här veckan";
   const grader = x => Math.abs(x).toFixed(2).replace(".", ",") + "°";
-  const var_ = flik.id === "sok" ? plats.namn + " · " : flik.id !== "har" ? ""
+  const var_ = flik.id === "sok" ? plats.namn + " · "
+    : flik.id === "hemma" ? (minne.las("astrokoll-hem") ? "Din exakta plats · " : "Ungefärlig plats (Vara) · ")
+    : flik.id !== "har" ? ""
     : `${grader(plats.lat)} ${plats.lat < 0 ? "S" : "N"}, ${grader(plats.lon)} ${plats.lon < 0 ? "V" : "O"} · `;
   const annanTid = plats.tz && lokal(tid / 1000, plats.tz).timme !== new Date(tid).getHours();
   $("under").textContent = var_ + (annanTid ? "Lokal tid på platsen · " : "") + "Hämtat " + new Date(tid).toLocaleString("sv-SE", { weekday: "short", hour: "2-digit", minute: "2-digit" });
@@ -229,6 +231,20 @@ $("sokform").onsubmit = async e => {
 };
 
 $("platser").append(...FLIKAR.map(f => Object.assign(el("button", f.namn), { onclick: () => f !== flik && valj(f) })));
+// Länken #hem=lat,lon sparar hemmaplatsen i den här webbläsaren. Den skickas inte till GitHub.
+function lasHem() {
+  const ny = location.hash.startsWith("#hem=") && tolkaPos(decodeURIComponent(location.hash.slice(5)));
+  if (ny) {
+    minne.spara("astrokoll-hem", ny);
+    minne.spara("astrokoll-hemma", null);
+    minne.spara("astrokoll-plats", "hemma");
+    history.replaceState(null, "", location.pathname);
+  }
+  Object.assign(FLIKAR[0], minne.las("astrokoll-hem"));
+  return Boolean(ny);
+}
+addEventListener("hashchange", () => { if (lasHem()) valj(FLIKAR[0]); });
+lasHem();
 rott(minne.las("astrokoll-rod") === true);
 valj(FLIKAR.find(f => f.id === minne.las("astrokoll-plats")) ?? FLIKAR[0]);
 // Hämta nytt när appen öppnas igen efter mer än en timme

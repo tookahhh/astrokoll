@@ -3,7 +3,7 @@
 //   node koll.js --visa   visa läget, skicka inget
 //   node koll.js --test   skicka en testnotis
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { hamta, bedom, jamfor, beskriv, dagtext, NIVA } from "./logik.js";
+import { hamta, bedom, jamfor, beskriv, dagtext, tolkaPos, NIVA, PLATSER } from "./logik.js";
 
 const FIL = new URL("./astrokoll_state.json", import.meta.url);
 const AMNE = (process.env.NTFY_TOPIC ?? "").trim();
@@ -27,10 +27,12 @@ if (flagga === "--test") {
   console.log("Testnotis skickad.");
 } else {
   const nu = Math.floor(Date.now() / 1000);
-  const data = await hamta();
+  const pos = tolkaPos(process.env.HEM_POS), hem = { ...PLATSER[0], ...pos };
+  console.log(pos ? "Använder den exakta hemmaplatsen." : "HEM_POS saknas eller är ogiltig, använder ungefärlig plats.");
+  const data = await hamta(hem);
   data.fel.forEach(f => console.log("Varning, " + f));
   if (Object.keys(data.modeller).length < 2) throw new Error("För få modeller gick att hämta.");
-  const kvallar = bedom(data, nu);
+  const kvallar = bedom(data, nu, hem);
   for (const k of kvallar) console.log(`${dagtext(k.datum)}: ${NIVA[k.niva]}. ${beskriv(k).replaceAll("\n", ". ")}`);
   if (!kvallar.length) console.log("Inga tillräckligt mörka kvällar den här veckan.");
   if (flagga !== "--visa") {
