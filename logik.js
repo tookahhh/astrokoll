@@ -2,9 +2,12 @@
 // Väderdata: Open-Meteo.com (CC BY 4.0)
 
 // ---------------- Inställningar ----------------
+// Flikarna i appen. Notiserna gäller den första platsen.
+export const PLATSER = [
+  { id: "vara", namn: "Vara", lat: 58.26, lon: 12.95 },
+  { id: "lindvallen", namn: "Lindvallen", lat: 61.16, lon: 13.19 },
+];
 export const INST = {
-  plats: "Vara",
-  lat: 58.26, lon: 12.95,   // byt gärna till din exakta plats
   start: 17, slut: 1,       // vilka timmar du kan tänka dig att vara ute
   solMax: -12,              // solens höjd i grader när det räknas som mörkt (-18 = helt mörkt)
   molnMax: 40,              // högsta molnighet i % för en klar timme
@@ -45,11 +48,11 @@ function solLangd(d) {
   const g = rad(357.529 + 0.98560028 * d);
   return rad(280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g));
 }
-export function solhojd(ts) {
-  const d = j2000(ts), l = solLangd(d), e = rad(23.439), lat = rad(INST.lat);
+export function solhojd(ts, plats = PLATSER[0]) {
+  const d = j2000(ts), l = solLangd(d), e = rad(23.439), lat = rad(plats.lat);
   const ra = Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l));
   const dek = Math.asin(Math.sin(e) * Math.sin(l));
-  const v = rad(280.46062 + 360.98564737 * d + INST.lon) - ra;
+  const v = rad(280.46062 + 360.98564737 * d + plats.lon) - ra;
   return Math.asin(Math.sin(lat) * Math.sin(dek) + Math.cos(lat) * Math.cos(dek) * Math.cos(v)) * 180 / Math.PI;
 }
 export function manljus(ts) {   // belyst del i %, ungefärligt
@@ -58,9 +61,9 @@ export function manljus(ts) {   // belyst del i %, ungefärligt
   return Math.round(50 * (1 - Math.cos(l - solLangd(d))));
 }
 
-async function json(bas, param) {
+async function json(plats, bas, param) {
   const r = await fetch(bas + "?" + new URLSearchParams({
-    latitude: INST.lat, longitude: INST.lon, forecast_days: INST.dagar + 1,
+    latitude: plats.lat, longitude: plats.lon, forecast_days: INST.dagar + 1,
     timeformat: "unixtime", timezone: "GMT", ...param,
   }), { signal: AbortSignal.timeout(30000) });
   if (!r.ok) throw new Error(`HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
@@ -68,12 +71,12 @@ async function json(bas, param) {
 }
 
 // Returnerar { modeller: {namn: {ts: rad}}, ens: {ts: [moln per körning]}, fel: [texter] }
-export async function hamta() {
+export async function hamta(plats = PLATSER[0]) {
   const ut = { modeller: {}, ens: {}, fel: [] };
   await Promise.all([
     ...Object.entries(MODELLER).map(async ([namn, id]) => {
       try {
-        const h = await json("https://api.open-meteo.com/v1/forecast",
+        const h = await json(plats, "https://api.open-meteo.com/v1/forecast",
           { hourly: FALT, models: id, wind_speed_unit: "ms" });
         const m = {};
         h.time.forEach((t, i) => {
@@ -85,7 +88,7 @@ export async function hamta() {
     }),
     (async () => {
       try {
-        const ens = models => json("https://ensemble-api.open-meteo.com/v1/ensemble", { hourly: "cloud_cover", models });
+        const ens = models => json(plats, "https://ensemble-api.open-meteo.com/v1/ensemble", { hourly: "cloud_cover", models });
         const h = await ens("ecmwf_ifs025").catch(() => ens("ecmwf_ifs025_ensemble"));
         const k = Object.keys(h).filter(x => x.startsWith("cloud_cover"));
         h.time.forEach((t, i) => {
@@ -113,14 +116,14 @@ function langsta(timmar, ok) {
   return bast;
 }
 
-export function bedom({ modeller, ens }, nu) {
+export function bedom({ modeller, ens }, nu, plats = PLATSER[0]) {
   const idag = dagnr(lokal(nu).datum), kvallar = {};
   const start = Math.floor(nu / TIMME) * TIMME;
   for (let t = start; t < start + (INST.dagar + 1) * 86400; t += TIMME) {
     const l = lokal(t);
     const inne = INST.start > INST.slut ? l.timme >= INST.start || l.timme < INST.slut
       : l.timme >= INST.start && l.timme < INST.slut;
-    if (!inne || solhojd(t) > INST.solMax) continue;
+    if (!inne || solhojd(t, plats) > INST.solMax) continue;
     (kvallar[dagnr(l.datum) - (l.timme < 12 ? 1 : 0)] ??= []).push(t);
   }
   const ut = [];

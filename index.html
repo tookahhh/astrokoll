@@ -15,10 +15,12 @@ body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sa
 main{max-width:720px;margin:auto;padding:20px 16px 48px}
 header{display:flex;gap:8px;align-items:center;margin-bottom:20px}
 h1{font-size:17px;margin:0 auto 0 0;font-weight:600}
-h1 span{color:var(--svag);font-weight:400}
 button{font:inherit;font-size:14px;color:var(--text);background:none;border:1px solid var(--linje);border-radius:8px;min-height:40px;padding:0 14px;cursor:pointer}
 button:hover{background:var(--yta)}
 :focus-visible{outline:2px solid var(--bra);outline-offset:2px}
+nav{display:flex;gap:4px;border-bottom:1px solid var(--linje);margin-bottom:24px}
+nav button{border:0;border-radius:0;color:var(--svag);font-size:16px;min-height:44px;border-bottom:2px solid transparent;margin-bottom:-1px}
+nav button[aria-pressed=true]{color:var(--text);font-weight:600;border-color:var(--bra)}
 #topp{font-size:clamp(24px,6vw,32px);line-height:1.2;font-weight:650;margin:0 0 6px;text-wrap:balance}
 .svag{color:var(--svag);font-size:14px;margin:0}
 #fel{color:var(--text);border:1px solid var(--linje);border-radius:8px;padding:10px 12px;font-size:14px;margin:16px 0 0}
@@ -42,8 +44,9 @@ footer p+p{margin-top:8px}a{color:inherit}
 </head>
 <body>
 <main>
-<header><h1>Astrokoll <span id="plats"></span></h1>
+<header><h1>Astrokoll</h1>
 <button id="rod" aria-pressed="false">Rött ljus</button><button id="ladda">Uppdatera</button></header>
+<nav id="platser" aria-label="Plats"></nav>
 <p id="topp" aria-live="polite">Hämtar prognoser …</p>
 <p class="svag" id="under"></p>
 <p id="fel" role="alert" hidden></p>
@@ -54,16 +57,15 @@ footer p+p{margin-top:8px}a{color:inherit}
 </footer>
 </main>
 <script type="module">
-import { INST, NIVA, hamta, bedom, klar, lokal, dagtext } from "./logik.js";
+import { INST, PLATSER, NIVA, hamta, bedom, klar, lokal, dagtext } from "./logik.js?v=2";
 const $ = id => document.getElementById(id);
 const minne = {
   las(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   spara(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 const el = (typ, text = "", klass = "") => Object.assign(document.createElement(typ), { textContent: text, className: klass });
-let senast = null;
+let senast = null, plats = PLATSER[0];
 
-$("plats").textContent = INST.plats;
 $("regel").textContent = `Siffrorna är molnighet i procent. Ljus ruta betyder klar timme: högst ${INST.molnMax} % moln, inget regn och vindbyar under ${INST.byMax} m/s. ` +
   `En kväll räknas om minst ${INST.minTimmar} klara timmar i rad ryms i mörkret mellan ${INST.start} och ${String(INST.slut).padStart(2, "0")}. ` +
   `Chansen visar hur många av ECMWF:s 51 körningar som ger en sådan kväll.`;
@@ -71,7 +73,7 @@ $("regel").textContent = `Siffrorna är molnighet i procent. Ljus ruta betyder k
 function narText(k) { return k.om === 0 ? "I kväll" : k.om === 1 ? "I morgon" : dagtext(k.datum, "long"); }
 
 function rita({ data, tid }) {
-  const kvallar = bedom(data, Math.floor(Date.now() / 1000));
+  const kvallar = bedom(data, Math.floor(Date.now() / 1000), plats);
   const bast = kvallar.filter(k => k.niva).sort((a, b) => b.niva - a.niva || (b.chans ?? 0) - (a.chans ?? 0))[0];
   if (bast) {
     const n = narText(bast), nar = n[0].toUpperCase() + n.slice(1);
@@ -112,9 +114,10 @@ function rita({ data, tid }) {
 async function ladda() {
   $("ladda").disabled = true;
   $("ladda").textContent = "Hämtar …";
-  const data = await hamta();
+  const p = plats, data = await hamta(p);
+  if (p !== plats) return;   // bytte flik under tiden
   const ok = Object.keys(data.modeller).length >= 2;
-  if (ok) { senast = { data, tid: Date.now() }; minne.spara("astrokoll", senast); rita(senast); }
+  if (ok) { senast = { data, tid: Date.now() }; minne.spara("astrokoll-" + p.id, senast); rita(senast); }
   else if (!senast) $("topp").textContent = "Kunde inte hämta prognoserna";
   $("fel").hidden = !data.fel.length;
   $("fel").textContent = !ok ? `Hämtningen misslyckades. ${senast ? "Du ser den senast sparade prognosen." : "Kontrollera uppkopplingen och tryck Uppdatera."}`
@@ -131,10 +134,21 @@ function rott(pa) {
 }
 $("rod").onclick = () => rott(!document.documentElement.classList.contains("rod"));
 $("ladda").onclick = ladda;
+function valj(p) {
+  plats = p;
+  minne.spara("astrokoll-plats", p.id);
+  [...$("platser").children].forEach((b, i) => b.setAttribute("aria-pressed", PLATSER[i] === p));
+  $("fel").hidden = true;
+  $("lista").replaceChildren();
+  $("topp").textContent = "Hämtar prognoser …";
+  $("under").textContent = "";
+  senast = minne.las("astrokoll-" + p.id);
+  if (senast) try { rita(senast); } catch { senast = null; }
+  ladda();
+}
+$("platser").append(...PLATSER.map(p => Object.assign(el("button", p.namn), { onclick: () => p !== plats && valj(p) })));
 rott(minne.las("astrokoll-rod") === true);
-senast = minne.las("astrokoll");
-if (senast) try { rita(senast); } catch { senast = null; }
-ladda();
+valj(PLATSER.find(p => p.id === minne.las("astrokoll-plats")) ?? PLATSER[0]);
 // Hämta nytt när appen öppnas igen efter mer än en timme
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("ladda").disabled && Date.now() - (senast?.tid ?? 0) > 36e5) ladda();
