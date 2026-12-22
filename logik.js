@@ -29,12 +29,13 @@ export const NIVA = ["Nej", "Kanske", "Håll kvällen fri", "Ser klart ut"];
 const TIMME = 3600;
 const FALT = "cloud_cover,precipitation,wind_gusts_10m,wind_speed_10m,temperature_2m,dew_point_2m";
 
-const fmt = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Europe/Stockholm", hourCycle: "h23",
-  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit",
-});
-export function lokal(ts) {
-  const p = Object.fromEntries(fmt.formatToParts(ts * 1000).map(x => [x.type, x.value]));
+const fmt = {};
+export function lokal(ts, tz = "Europe/Stockholm") {
+  fmt[tz] ??= new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz, hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit",
+  });
+  const p = Object.fromEntries(fmt[tz].formatToParts(ts * 1000).map(x => [x.type, x.value]));
   return { datum: `${p.year}-${p.month}-${p.day}`, timme: Number(p.hour) };
 }
 const dagnr = iso => Date.parse(iso + "T00:00Z") / 864e5;
@@ -70,11 +71,25 @@ async function json(plats, bas, param) {
   return (await r.json()).hourly;
 }
 
+// Söker orter på namn. Returnerar platser i samma form som PLATSER, plus tidszon.
+export async function sokOrt(namn) {
+  const r = await fetch("https://geocoding-api.open-meteo.com/v1/search?" +
+    new URLSearchParams({ name: namn, count: 8, language: "sv" }), { signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return ((await r.json()).results ?? []).map(o => ({
+    namn: [...new Set([o.name, o.admin1, o.country].filter(Boolean))].join(", "),
+    lat: o.latitude, lon: o.longitude, tz: o.timezone,
+  }));
+}
+
+// MEPS täcker bara Norden med omnejd
+const iNorden = p => p.lat > 52 && p.lat < 73 && p.lon > -1 && p.lon < 33;
+
 // Returnerar { modeller: {namn: {ts: rad}}, ens: {ts: [moln per körning]}, fel: [texter] }
 export async function hamta(plats = PLATSER[0]) {
   const ut = { modeller: {}, ens: {}, fel: [] };
   await Promise.all([
-    ...Object.entries(MODELLER).map(async ([namn, id]) => {
+    ...Object.entries(MODELLER).filter(([n]) => n !== "MEPS" || iNorden(plats)).map(async ([namn, id]) => {
       try {
         const h = await json(plats, "https://api.open-meteo.com/v1/forecast",
           { hourly: FALT, models: id, wind_speed_unit: "ms" });
@@ -117,10 +132,10 @@ function langsta(timmar, ok) {
 }
 
 export function bedom({ modeller, ens }, nu, plats = PLATSER[0]) {
-  const idag = dagnr(lokal(nu).datum), kvallar = {};
+  const idag = dagnr(lokal(nu, plats.tz).datum), kvallar = {};
   const start = Math.floor(nu / TIMME) * TIMME;
   for (let t = start; t < start + (INST.dagar + 1) * 86400; t += TIMME) {
-    const l = lokal(t);
+    const l = lokal(t, plats.tz);
     const inne = INST.start > INST.slut ? l.timme >= INST.start || l.timme < INST.slut
       : l.timme >= INST.start && l.timme < INST.slut;
     if (!inne || solhojd(t, plats) > INST.solMax) continue;
@@ -153,7 +168,7 @@ export function bedom({ modeller, ens }, nu, plats = PLATSER[0]) {
     const dimma = rader.filter(r => r.temperature_2m != null && r.dew_point_2m != null && r.wind_speed_10m != null
       && r.temperature_2m - r.dew_point_2m <= 1.5 && r.wind_speed_10m <= 2.5).length;
     const temp = rader.map(r => r.temperature_2m).filter(x => x != null);
-    const hh = t => String(lokal(t).timme).padStart(2, "0");
+    const hh = t => String(lokal(t, plats.tz).timme).padStart(2, "0");
     ut.push({
       datum: isoDag(Number(nr)), om, saknas, chans, timmar,
       niva: bra ? (om <= 1 ? 3 : om <= 3 ? 2 : 1) : 0,

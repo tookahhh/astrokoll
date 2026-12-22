@@ -18,8 +18,15 @@ h1{font-size:17px;margin:0 auto 0 0;font-weight:600}
 button{font:inherit;font-size:14px;color:var(--text);background:none;border:1px solid var(--linje);border-radius:8px;min-height:40px;padding:0 14px;cursor:pointer}
 button:hover{background:var(--yta)}
 :focus-visible{outline:2px solid var(--bra);outline-offset:2px}
-nav{display:flex;gap:4px;border-bottom:1px solid var(--linje);margin-bottom:24px}
-nav button{border:0;border-radius:0;color:var(--svag);font-size:16px;min-height:44px;border-bottom:2px solid transparent;margin-bottom:-1px}
+form{display:flex;gap:8px;margin-bottom:12px}
+input{font:inherit;color:var(--text);background:var(--yta);border:1px solid var(--linje);border-radius:8px;min-height:44px;padding:0 12px;flex:1;min-width:0}
+input::placeholder{color:var(--svag)}
+form button{min-height:44px}
+#traffar{display:grid;margin-bottom:20px}
+#traffar button{text-align:left;font-size:16px;min-height:44px;border:0;border-bottom:1px solid var(--linje);border-radius:0;padding:8px 4px}
+[hidden]{display:none!important}
+nav{display:flex;gap:2px;overflow-x:auto;overflow-y:hidden;border-bottom:1px solid var(--linje);margin-bottom:24px}
+nav button{border:0;border-radius:0;color:var(--svag);font-size:15px;white-space:nowrap;padding:0 10px;min-height:44px;border-bottom:2px solid transparent}
 nav button[aria-pressed=true]{color:var(--text);font-weight:600;border-color:var(--bra)}
 #topp{font-size:clamp(24px,6vw,32px);line-height:1.2;font-weight:650;margin:0 0 6px;text-wrap:balance}
 .svag{color:var(--svag);font-size:14px;margin:0}
@@ -47,24 +54,29 @@ footer p+p{margin-top:8px}a{color:inherit}
 <header><h1>Astrokoll</h1>
 <button id="rod" aria-pressed="false">Rött ljus</button><button id="ladda">Uppdatera</button></header>
 <nav id="platser" aria-label="Plats"></nav>
+<div id="sok" hidden>
+<form id="sokform" role="search"><input id="ort" type="search" placeholder="Ort eller stad" aria-label="Ort eller stad" autocomplete="off" enterkeyhint="search" required><button>Sök</button></form>
+<div id="traffar" aria-live="polite"></div>
+</div>
 <p id="topp" aria-live="polite">Hämtar prognoser …</p>
 <p class="svag" id="under"></p>
 <p id="fel" role="alert" hidden></p>
 <div id="lista"></div>
 <footer>
 <p class="svag" id="regel"></p>
-<p class="svag">Väderdata från <a href="https://open-meteo.com/">Open-Meteo</a>.</p>
+<p class="svag">Väderdata från <a href="https://open-meteo.com/">Open-Meteo</a>, ortnamn från <a href="https://www.geonames.org/">GeoNames</a>.</p>
 </footer>
 </main>
 <script type="module">
-import { INST, PLATSER, NIVA, hamta, bedom, klar, lokal, dagtext } from "./logik.js?v=2";
+import { INST, PLATSER, NIVA, hamta, bedom, klar, lokal, dagtext, sokOrt } from "./logik.js?v=3";
 const $ = id => document.getElementById(id);
 const minne = {
   las(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   spara(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 const el = (typ, text = "", klass = "") => Object.assign(document.createElement(typ), { textContent: text, className: klass });
-let senast = null, plats = PLATSER[0];
+const FLIKAR = [...PLATSER, { id: "har", namn: "Nuvarande plats" }, { id: "sok", namn: "Sök" }];
+let senast = null, flik = null, plats = null, varv = 0;
 
 $("regel").textContent = `Siffrorna är molnighet i procent. Ljus ruta betyder klar timme: högst ${INST.molnMax} % moln, inget regn och vindbyar under ${INST.byMax} m/s. ` +
   `En kväll räknas om minst ${INST.minTimmar} klara timmar i rad ryms i mörkret mellan ${INST.start} och ${String(INST.slut).padStart(2, "0")}. ` +
@@ -79,7 +91,11 @@ function rita({ data, tid }) {
     const n = narText(bast), nar = n[0].toUpperCase() + n.slice(1);
     $("topp").textContent = { 3: `${nar} ser klart ut, ${bast.tid}`, 2: `${nar}: håll kvällen fri`, 1: `${nar}: kanske klart` }[bast.niva];
   } else $("topp").textContent = kvallar.length ? "Ingen klar kväll i sikte just nu" : "För ljusa kvällar den här veckan";
-  $("under").textContent = "Hämtat " + new Date(tid).toLocaleString("sv-SE", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const grader = x => Math.abs(x).toFixed(2).replace(".", ",") + "°";
+  const var_ = flik.id === "sok" ? plats.namn + " · " : flik.id !== "har" ? ""
+    : `${grader(plats.lat)} ${plats.lat < 0 ? "S" : "N"}, ${grader(plats.lon)} ${plats.lon < 0 ? "V" : "O"} · `;
+  const annanTid = plats.tz && lokal(tid / 1000, plats.tz).timme !== new Date(tid).getHours();
+  $("under").textContent = var_ + (annanTid ? "Lokal tid på platsen · " : "") + "Hämtat " + new Date(tid).toLocaleString("sv-SE", { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
   $("lista").replaceChildren(...kvallar.map(k => {
     const a = el("article"), r = el("div", "", "rubrik");
@@ -94,7 +110,7 @@ function rita({ data, tid }) {
 
     const t = el("table"), h = t.createTHead().insertRow(), kropp = t.createTBody();
     h.append(el("th"));
-    for (const x of k.timmar) h.append(Object.assign(el("th", String(lokal(x).timme).padStart(2, "0"), k.fonster.includes(x) ? "i" : ""), { scope: "col" }));
+    for (const x of k.timmar) h.append(Object.assign(el("th", String(lokal(x, plats.tz).timme).padStart(2, "0"), k.fonster.includes(x) ? "i" : ""), { scope: "col" }));
     for (const [namn, m] of Object.entries(data.modeller)) {
       if (!k.timmar.some(x => m[x])) continue;
       const rad = kropp.insertRow();
@@ -111,19 +127,50 @@ function rita({ data, tid }) {
   }));
 }
 
+function upptagen(ja) {
+  $("ladda").disabled = ja;
+  $("ladda").textContent = ja ? "Hämtar …" : "Uppdatera";
+}
+
+function hittaMig() {
+  return new Promise((ja, nej) => {
+    if (!navigator.geolocation) return nej({ code: 2 });
+    navigator.geolocation.getCurrentPosition(g => ja({
+      // Två decimaler är ungefär en kilometer, och räcker gott för moln
+      lat: Number(g.coords.latitude.toFixed(2)), lon: Number(g.coords.longitude.toFixed(2)),
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }), nej, { timeout: 20000, maximumAge: 300000 });
+  });
+}
+
 async function ladda() {
-  $("ladda").disabled = true;
-  $("ladda").textContent = "Hämtar …";
-  const p = plats, data = await hamta(p);
-  if (p !== plats) return;   // bytte flik under tiden
+  const n = ++varv;
+  if (flik.id === "sok" && !plats) return upptagen(false);
+  upptagen(true);
+  let p = plats;
+  if (flik.id === "har") {
+    if (!senast) $("topp").textContent = "Letar upp din plats …";
+    try { p = await hittaMig(); } catch (e) {
+      if (n !== varv) return;
+      $("fel").hidden = false;
+      $("fel").textContent = (e.code === 1 ? "Appen får inte använda din plats. Tillåt plats för sidan i webbläsarens inställningar och tryck Uppdatera."
+        : "Kunde inte hitta din plats. Kontrollera att platstjänster är på och tryck Uppdatera.")
+        + (senast ? " Du ser prognosen för den senaste platsen." : "");
+      if (!senast) $("topp").textContent = "Din plats är okänd";
+      return upptagen(false);
+    }
+    if (n !== varv) return;
+    if (!senast) $("topp").textContent = "Hämtar prognoser …";
+  }
+  const data = await hamta(p);
+  if (n !== varv) return;   // bytte flik eller ort under tiden
   const ok = Object.keys(data.modeller).length >= 2;
-  if (ok) { senast = { data, tid: Date.now() }; minne.spara("astrokoll-" + p.id, senast); rita(senast); }
+  if (ok) { plats = p; senast = { data, tid: Date.now(), plats: p }; minne.spara("astrokoll-" + flik.id, senast); rita(senast); }
   else if (!senast) $("topp").textContent = "Kunde inte hämta prognoserna";
   $("fel").hidden = !data.fel.length;
   $("fel").textContent = !ok ? `Hämtningen misslyckades. ${senast ? "Du ser den senast sparade prognosen." : "Kontrollera uppkopplingen och tryck Uppdatera."}`
     : "Saknas just nu: " + data.fel.map(x => x.split(":")[0]).join(", ") + ". Resten är uppdaterat.";
-  $("ladda").disabled = false;
-  $("ladda").textContent = "Uppdatera";
+  upptagen(false);
 }
 
 function rott(pa) {
@@ -134,21 +181,56 @@ function rott(pa) {
 }
 $("rod").onclick = () => rott(!document.documentElement.classList.contains("rod"));
 $("ladda").onclick = ladda;
-function valj(p) {
-  plats = p;
-  minne.spara("astrokoll-plats", p.id);
-  [...$("platser").children].forEach((b, i) => b.setAttribute("aria-pressed", PLATSER[i] === p));
+function tom(text) {
   $("fel").hidden = true;
   $("lista").replaceChildren();
-  $("topp").textContent = "Hämtar prognoser …";
+  $("topp").textContent = text;
   $("under").textContent = "";
-  senast = minne.las("astrokoll-" + p.id);
+}
+
+function valj(f) {
+  flik = f;
+  minne.spara("astrokoll-plats", f.id);
+  [...$("platser").children].forEach((b, i) => {
+    b.setAttribute("aria-pressed", FLIKAR[i] === f);
+    if (FLIKAR[i] === f) b.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
+  $("sok").hidden = f.id !== "sok";
+  $("traffar").replaceChildren();
+  senast = minne.las("astrokoll-" + f.id);
+  plats = f.lat != null ? f : senast?.plats ?? null;
+  tom(f.id === "sok" && !plats ? "Sök efter en ort" : "Hämtar prognoser …");
   if (senast) try { rita(senast); } catch { senast = null; }
   ladda();
 }
-$("platser").append(...PLATSER.map(p => Object.assign(el("button", p.namn), { onclick: () => p !== plats && valj(p) })));
+
+$("sokform").onsubmit = async e => {
+  e.preventDefault();
+  const namn = $("ort").value.trim();
+  if (namn.length < 2) return;
+  $("traffar").replaceChildren(el("p", "Söker …", "svag"));
+  let orter;
+  try { orter = await sokOrt(namn); } catch {
+    return $("traffar").replaceChildren(el("p", "Sökningen misslyckades. Kontrollera uppkopplingen och försök igen.", "svag"));
+  }
+  if (namn !== $("ort").value.trim()) return;
+  if (!orter.length) return $("traffar").replaceChildren(el("p", `Hittade ingen ort som heter ${namn}.`, "svag"));
+  $("traffar").replaceChildren(...orter.map(o => Object.assign(el("button", o.namn), {
+    type: "button",
+    onclick() {
+      $("traffar").replaceChildren();
+      $("ort").value = "";
+      $("ort").blur();
+      plats = o; senast = null;
+      tom("Hämtar prognoser …");
+      ladda();
+    },
+  })));
+};
+
+$("platser").append(...FLIKAR.map(f => Object.assign(el("button", f.namn), { onclick: () => f !== flik && valj(f) })));
 rott(minne.las("astrokoll-rod") === true);
-valj(PLATSER.find(p => p.id === minne.las("astrokoll-plats")) ?? PLATSER[0]);
+valj(FLIKAR.find(f => f.id === minne.las("astrokoll-plats")) ?? FLIKAR[0]);
 // Hämta nytt när appen öppnas igen efter mer än en timme
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("ladda").disabled && Date.now() - (senast?.tid ?? 0) > 36e5) ladda();
