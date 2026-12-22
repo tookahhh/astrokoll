@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 10
     env:
       NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      HEM_POS: ${{ secrets.HEM_POS }}
     steps:
       - uses: actions/checkout@v4
       - name: Testnotis
