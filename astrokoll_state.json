@@ -1,10 +1,6 @@
 {
- "senast": "2026-12-31T20:54:51.813Z",
+ "senast": "2027-01-01T13:36:55.653Z",
  "kvallar": {
-  "2026-12-31": {
-   "notis": 0,
-   "forst": null
-  },
   "2027-01-01": {
    "notis": 0,
    "forst": null
@@ -26,6 +22,10 @@
    "forst": null
   },
   "2027-01-06": {
+   "notis": 0,
+   "forst": null
+  },
+  "2027-01-07": {
    "notis": 0,
    "forst": null
   }
